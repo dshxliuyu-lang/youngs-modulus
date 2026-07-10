@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>拉伸法测量杨氏模量 — Web 版</title>
+<!-- Chart.js: defer + 双CDN容错，国内也能用 -->
+<script defer src="https://cdn.bootcdn.net/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"
+  onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js'">
+</script>
+<script>
+// 如果 5 秒后 Chart 还没加载，提示用户
+setTimeout(function(){if(typeof Chart==='undefined'){var e=document.createElement('div');e.style.cssText='background:#3a1111;color:#f85149;padding:12px 16px;text-align:center;font-size:14px';e.textContent='⚠ Chart.js 加载失败，请检查网络或刷新重试（国内用户建议使用 VPN）';document.body.insertBefore(e,document.body.firstChild)}},5000);
+</script>
+<style>
+:root {
+  --bg: #0d1117; --card: #161b22; --accent: #58a6ff; --accent2: #1f6feb;
+  --gold: #e3b341; --fg: #e6edf3; --muted: #8b949e;
+  --green: #3fb950; --red: #f85149; --orange: #d2991d; --border: #30363d;
+  --ibg: #0d1117; --tbg: #0d1117;
+  --radius: 8px;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;background:var(--bg);color:var(--fg);line-height:1.6;min-height:100vh}
+body.light{--bg:#f6f8fa;--card:#fff;--fg:#1f2328;--muted:#656d76;--border:#d0d7de;--ibg:#fff;--tbg:#fff}
+.container{max-width:1100px;margin:0 auto;padding:16px 20px}
+header{text-align:center;padding:20px 0 10px}
+header h1{font-size:1.4rem;color:var(--accent)}
+header p{font-size:.85rem;color:var(--muted);margin-top:4px}
+
+.card{background:var(--card);border-radius:var(--radius);padding:18px 20px;margin-bottom:14px;border:1px solid var(--border)}
+.card h2{font-size:1rem;color:var(--accent);margin-bottom:12px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+
+/* params */
+.param-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.param-item label{display:block;font-size:.78rem;color:var(--muted);margin-bottom:2px}
+.param-item input,.param-item select{width:100%;padding:7px 8px;border:1px solid var(--border);border-radius:5px;font-size:.9rem;background:var(--ibg);color:var(--fg);font-family:inherit}
+.param-item input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(88,166,255,.15)}
+.param-item .hint{font-size:.7rem;color:var(--muted)}
+
+/* table */
+table{width:100%;border-collapse:collapse;margin:8px 0;font-size:.88rem}
+th,td{padding:6px 8px;text-align:center;border:1px solid var(--border)}
+th{background:var(--card);color:var(--muted);font-weight:600;font-size:.8rem}
+td input{width:80px;padding:5px;border:1px solid var(--border);border-radius:4px;text-align:center;font-size:.88rem;background:var(--ibg);color:var(--fg)}
+td input:focus{outline:none;border-color:var(--accent)}
+td .auto{color:var(--muted);font-size:.82rem}
+
+/* btns */
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.btn{padding:8px 16px;border:none;border-radius:5px;font-size:.88rem;cursor:pointer;font-family:inherit;transition:.15s}
+.btn-primary{background:var(--accent2);color:#fff}
+.btn-primary:hover{background:var(--accent)}
+.btn-outline{background:var(--card);color:var(--muted);border:1px solid var(--border)}
+.btn-outline:hover{color:var(--fg);border-color:var(--accent)}
+.btn-sm{padding:4px 10px;font-size:.78rem}
+.btn-danger{background:var(--red);color:#fff}
+
+/* results */
+.result-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.r-item{background:var(--card);padding:14px;border-radius:6px;border:1px solid var(--border);border-left:3px solid var(--accent)}
+.r-item .label{font-size:.78rem;color:var(--muted)}
+.r-item .value{font-size:1.2rem;font-weight:700;color:var(--fg);margin:4px 0}
+.r-item .sub{font-size:.78rem;color:var(--orange)}
+.r-item.highlight{border-left-color:var(--gold);background:rgba(227,179,65,.05)}
+
+.chart-wrap{position:relative;height:380px;margin-top:8px}
+canvas{width:100%!important}
+
+details{margin-top:12px}
+details summary{font-size:.85rem;color:var(--accent);cursor:pointer;padding:4px 0}
+details table{font-size:.8rem;margin-top:6px}
+details td{text-align:left;padding:4px 8px}
+details .bar{display:inline-block;height:10px;border-radius:3px;vertical-align:middle;margin-right:6px}
+
+#summaryBox{white-space:pre-wrap;font-size:.85rem;line-height:1.7;padding:4px 0}
+
+.theme-toggle{position:fixed;top:12px;right:16px;z-index:10}
+.theme-toggle button{background:var(--card);border:1px solid var(--border);color:var(--muted);padding:5px 10px;border-radius:5px;cursor:pointer;font-size:.8rem}
+
+@media(max-width:640px){
+  .container{padding:10px 12px}
+  .card{padding:12px}
+  table{font-size:.75rem}
+  td input{width:60px;font-size:.75rem}
+  header h1{font-size:1.15rem}
+}
+</style>
+</head>
+<body>
+<div class="theme-toggle">
+  <button onclick="toggleTheme()" id="themeBtn">🌙 深色</button>
+</div>
+
+<div class="container">
+<header>
+  <h1>🧪 拉伸法测量杨氏模量 — 数据处理系统</h1>
+  <p>E = 8mgLD / (πd²bk) &nbsp;|&nbsp; 最小二乘拟合 &nbsp;|&nbsp; 不确定度合成 &nbsp;|&nbsp; 异常检测</p>
+</header>
+
+<!-- 参数 -->
+<div class="card">
+<h2>📐 实验参数</h2>
+<div class="param-grid" id="paramGrid"></div>
+</div>
+
+<!-- 数据表 -->
+<div class="card">
+<h2>📏 测量数据（标尺读数 / mm）</h2>
+<div style="overflow-x:auto">
+<table><thead id="tableHead"></thead><tbody id="tableBody"></tbody></table>
+</div>
+<div class="btn-row">
+  <button class="btn btn-outline btn-sm" onclick="addRow()">➕ 添加一行</button>
+  <button class="btn btn-outline btn-sm" onclick="removeRow()">➖ 移除一行</button>
+  <button class="btn btn-outline btn-sm" onclick="loadDemo()">📋 载入示例</button>
+  <button class="btn btn-outline btn-sm" onclick="clearData()">🗑️ 清空</button>
+</div>
+</div>
+
+<!-- 核心按钮 -->
+<div class="btn-row">
+  <button class="btn btn-primary" onclick="analyze()" style="font-size:1rem;padding:10px 28px">⚡ 开始分析</button>
+  <button class="btn btn-outline" onclick="autoFix()">🔧 自动纠正异常点</button>
+  <button class="btn btn-outline" onclick="exportReport()">💾 导出报告</button>
+</div>
+
+<!-- 结果 -->
+<div class="card" id="resultCard" style="display:none">
+<h2>📊 计算结果</h2>
+<div class="result-grid" id="resultGrid"></div>
+<details>
+  <summary>📋 不确定度分量明细</summary>
+  <table id="uncDetail"></table>
+</details>
+</div>
+
+<!-- 图表 -->
+<div class="card" id="chartCard" style="display:none">
+<h2>📈 最小二乘拟合图</h2>
+<div class="chart-wrap"><canvas id="chart"></canvas></div>
+</div>
+
+<!-- 总结 -->
+<div class="card" id="summaryCard" style="display:none">
+<h2>📝 实验总结</h2>
+<div id="summaryBox"></div>
+</div>
+</div>
+
+<script>
+// ═══════════════ 全局状态 ═══════════════
+let chartInst = null;
+let analysisResult = null;
+let darkMode = true;
+
+// ═══════════════ 参数定义 ═══════════════
+const PARAMS = [
+  {id:'L',  label:'钢丝长度 L',    unit:'mm',  val:785.0,  u:0.5,   step:0.1},
+  {id:'d',  label:'钢丝直径 d',    unit:'mm',  val:0.600,  u:0.004, step:0.001},
+  {id:'b',  label:'光杠杆臂长 b',  unit:'mm',  val:74.5,   u:0.02,  step:0.1},
+  {id:'D',  label:'镜尺距离 D',    unit:'mm',  val:1500.0, u:0.5,   step:1},
+  {id:'m',  label:'单个砝码质量 m', unit:'kg',  val:1.000,  u:0.001, step:0.001},
+  {id:'g',  label:'重力加速度 g',   unit:'m/s²',val:9.79,   u:0.005, step:0.01},
+  {id:'N',  label:'数据组数',       unit:'组',   val:7,      u:0,     step:1},
+];
+
+// ═══════════════ 渲染参数区 ═══════════════
+function buildParams() {
+  const grid = document.getElementById('paramGrid');
+  grid.innerHTML = PARAMS.map(p => `
+    <div class="param-item">
+      <label>${p.label} (${p.unit})</label>
+      <input id="pv_${p.id}" type="number" step="${p.step}" value="${p.val}"
+             onchange="${p.id==='N'?'rebuildTable()':''}">
+      ${p.u > 0 ? `<span class="hint">不确定度 ± <input id="pu_${p.id}" type="number" step="${p.u/2}" value="${p.u}" style="width:60px;padding:3px;font-size:.75rem;margin-top:2px"> ${p.unit}</span>` : ''}
+    </div>
+  `).join('');
+}
+function getParam(id) { return parseFloat(document.getElementById('pv_'+id).value) || 0; }
+function getU(id) { const el=document.getElementById('pu_'+id); return el ? (parseFloat(el.value)||0) : 0; }
+
+// ═══════════════ 表格 ═══════════════
+function rebuildTable() {
+  const n = Math.max(2, Math.min(15, getParam('N')));
+  const m0 = getParam('m');
+  const thead = document.getElementById('tableHead');
+  const tbody = document.getElementById('tableBody');
+
+  thead.innerHTML = '<tr><th>i</th><th>mᵢ (kg)</th><th>加砝码 x⁺ (mm)</th><th>减砝码 x⁻ (mm)</th><th>平均 x̄ (mm)</th></tr>';
+
+  // 保留已有数据
+  const old = [];
+  for (let i=0;i<n;i++) {
+    const aEl=document.getElementById('add_'+i), sEl=document.getElementById('sub_'+i);
+    old.push({add:aEl?.['value']||'', sub:sEl?.['value']||''});
+  }
+
+  tbody.innerHTML = Array.from({length:n}, (_,i) => `
+    <tr>
+      <td>${i}</td>
+      <td>${(i*m0).toFixed(3)}</td>
+      <td><input id="add_${i}" type="number" step="0.01" value="${old[i]?.add||''}" oninput="updateAvg(${i})" placeholder="mm"></td>
+      <td><input id="sub_${i}" type="number" step="0.01" value="${old[i]?.sub||''}" oninput="updateAvg(${i})" placeholder="mm"></td>
+      <td><span id="avg_${i}">—</span></td>
+    </tr>
+  `).join('');
+}
+
+function updateAvg(i) {
+  const a = parseFloat(document.getElementById('add_'+i)?.value);
+  const s = parseFloat(document.getElementById('sub_'+i)?.value);
+  const el = document.getElementById('avg_'+i);
+  if (el) el.textContent = (!isNaN(a)&&!isNaN(s)) ? ((a+s)/2).toFixed(2) : '—';
+}
+
+function addRow() {
+  const n = getParam('N') + 1;
+  if (n > 15) return;
+  document.getElementById('pv_N').value = n;
+  rebuildTable();
+}
+
+function removeRow() {
+  const n = getParam('N') - 1;
+  if (n < 2) return;
+  document.getElementById('pv_N').value = n;
+  rebuildTable();
+}
+
+// ═══════════════ 读取数据 ═══════════════
+function readData() {
+  const n = getParam('N');
+  const m0 = getParam('m');
+  const ms=[], adds=[], subs=[], avgs=[];
+  for (let i=0;i<n;i++) {
+    const a=parseFloat(document.getElementById('add_'+i)?.value);
+    const s=parseFloat(document.getElementById('sub_'+i)?.value);
+    if (isNaN(a)||isNaN(s)) return null;
+    ms.push(i*m0);
+    adds.push(a);
+    subs.push(s);
+    avgs.push((a+s)/2);
+  }
+  return {ms, adds, subs, avgs, n};
+}
+
+// ═══════════════ 最小二乘 ═══════════════
+function leastSquares(x, y) {
+  const N = x.length;
+  if (N < 3) return null;
+  let sx=0,sy=0,sxx=0,sxy=0,syy=0;
+  for (let i=0;i<N;i++) {
+    sx+=x[i]; sy+=y[i]; sxx+=x[i]*x[i]; sxy+=x[i]*y[i]; syy+=y[i]*y[i];
+  }
+  const den = N*sxx - sx*sx;
+  if (Math.abs(den) < 1e-15) return null;
+  const k = (N*sxy - sx*sy) / den;
+  const a = (sy - k*sx) / N;
+  const residuals = y.map((yi,i) => yi - (a + k*x[i]));
+  const ssRes = residuals.reduce((s,r)=>s+r*r,0);
+  const dof = N-2;
+  const sigma = dof>0 ? Math.sqrt(ssRes/dof) : 0;
+  const sk = sigma * Math.sqrt(N/den);
+  const sa = sigma * Math.sqrt(sxx/den);
+  const yMean = sy/N;
+  const ssTot = y.reduce((s,yi)=>s+(yi-yMean)**2,0);
+  const r2 = ssTot>1e-30 ? 1 - ssRes/ssTot : 1;
+  const r = Math.sqrt(r2) * (k>=0?1:-1);
+  return {k, a, r, r2, sigma, sk, sa, residuals:res, N, dof};
+}
+
+// ═══════════════ 核心分析 ═══════════════
+function analyze() {
+  const data = readData();
+  if (!data) { alert('请完整填写所有加/减砝码读数'); return; }
+  if (data.n < 3) { alert('至少需要 3 组数据'); return; }
+
+  // 读取参数 → SI
+  const L = getParam('L')/1000, d = getParam('d')/1000, b = getParam('b')/1000, D = getParam('D')/1000;
+  const m0 = getParam('m'), g = getParam('g');
+  const uL=getU('L')/1000, ud=getU('d')/1000, ub=getU('b')/1000, uD=getU('D')/1000, um=getU('m'), ug=getU('g');
+
+  if ([L,d,b,D,m0,g].some(v=>v<=0)) { alert('所有参数必须为正数'); return; }
+
+  // 拟合: x_avg vs m_total
+  const fit = leastSquares(data.ms, data.avgs);
+  if (!fit || Math.abs(fit.k) < 1e-10) { alert('拟合失败：斜率过小'); return; }
+
+  // E = 8gLD / (πd²b) · 1/(k/1000)
+  const kSI = fit.k / 1000;
+  const factor = (8 * g * L * D) / (Math.PI * d*d * b);
+  const E = factor / kSI;  // Pa
+
+  // 不确定度
+  const terms = {
+    L: (uL/L)**2,
+    d: (2*ud/d)**2,
+    b: (ub/b)**2,
+    D: (uD/D)**2,
+    m: (um/m0)**2,
+    g: (ug/g)**2,
+    k: (fit.sk/fit.k)**2,
+  };
+  const ur = Math.sqrt(Object.values(terms).reduce((a,b)=>a+b,0));
+  const uE = E * ur;
+
+  // 异常检测 2σ
+  const anomalies = [];
+  fit.residuals.forEach((v,i) => { if (Math.abs(v) > 2*fit.sigma) anomalies.push(i); });
+
+  // 缓存
+  analysisResult = {fit, E, uE, ur, terms, anomalies, data, L, d, b, D, m0, g,
+    uL, ud, ub, uD, um, ug};
+
+  // 刷新 UI
+  showResults(analysisResult);
+  drawChart(analysisResult);
+  writeSummary(analysisResult);
+}
+
+// ═══════════════ 结果展示 ═══════════════
+function showResults(r) {
+  const {fit, E, uE, ur, terms} = r;
+  const eExp = Math.floor(Math.log10(E));
+  const eMant = E / Math.pow(10, eExp);
+
+  document.getElementById('resultCard').style.display = '';
+  document.getElementById('chartCard').style.display = '';
+  document.getElementById('summaryCard').style.display = '';
+
+  document.getElementById('resultGrid').innerHTML = `
+    <div class="r-item"><div class="label">斜率 k = Δx̄/Δm</div><div class="value">${fit.k.toFixed(4)} mm/kg</div><div class="sub">s(k) = ±${fit.sk.toFixed(4)}</div></div>
+    <div class="r-item"><div class="label">截距 a</div><div class="value">${fit.a.toFixed(3)} mm</div></div>
+    <div class="r-item"><div class="label">R²</div><div class="value">${fit.r2.toFixed(7)}</div><div class="sub">r = ${fit.r.toFixed(7)}</div></div>
+    <div class="r-item"><div class="label">残差标准差 σ</div><div class="value">${fit.sigma.toFixed(4)} mm</div></div>
+    <div class="r-item highlight"><div class="label">杨氏模量 E</div><div class="value" style="font-size:1.5rem">${eMant.toFixed(4)} ×10<sup>${eExp}</sup> Pa</div></div>
+    <div class="r-item highlight"><div class="label">相对不确定度 Uᵣ</div><div class="value">${(ur*100).toFixed(2)}%</div><div class="sub">u(E) = ±${(uE/Math.pow(10,eExp)).toFixed(3)} ×10<sup>${eExp}</sup> Pa</div></div>
+  `;
+
+  // 不确定度明细表
+  const lbls={L:'钢丝长度 L',d:'钢丝直径 d (×2)',b:'光杠杆臂长 b',D:'镜尺距离 D',m:'砝码质量 m',g:'重力加速度 g',k:'拟合斜率 k'};
+  let detHtml='<tr><th>来源</th><th>相对标准不确定度</th><th>贡献占比</th></tr>';
+  const rels = {};
+  for (const [k,v] of Object.entries(terms)) rels[k] = Math.sqrt(v);
+  const maxRel = Math.max(...Object.values(rels));
+  for (const [k,v] of Object.entries(rels)) {
+    const pct = (v/(ur||1)*100);
+    const clr = v===maxRel?'var(--red)':(pct>25?'var(--orange)':'var(--green)');
+    detHtml += `<tr>
+      <td>${lbls[k]}</td>
+      <td>${(v*100).toFixed(3)}%</td>
+      <td><span class="bar" style="width:${Math.max(pct,2)}px;background:${clr}"></span>${pct.toFixed(1)}%</td>
+    </tr>`;
+  }
+  detHtml += `<tr style="font-weight:700;color:var(--gold)"><td>合成</td><td>${(ur*100).toFixed(2)}%</td><td>100%</td></tr>`;
+  document.getElementById('uncDetail').innerHTML = detHtml;
+}
+
+// ═══════════════ 图表 ═══════════════
+function drawChart(r) {
+  if (typeof Chart === 'undefined') { console.warn('Chart.js not loaded yet'); return; }
+  const {fit, data, anomalies} = r;
+  const ctx = document.getElementById('chart').getContext('2d');
+  if (chartInst) chartInst.destroy();
+
+  const mMin=Math.min(...data.ms), mMax=Math.max(...data.ms);
+  const fitN=100;
+  const fm=[], fy=[];
+  for (let i=0;i<=fitN;i++) { const m=mMin+(mMax-mMin)*i/fitN; fm.push(m); fy.push(fit.k*m+fit.a); }
+
+  chartInst = new Chart(ctx, {
+    type: 'scatter',
+    data: {
+      datasets: [
+        { label:'实测数据 (x̄)', data:data.ms.map((m,i)=>({x:m,y:data.avgs[i]})),
+          pointRadius:6, pointHoverRadius:9,
+          backgroundColor:data.ms.map((_,i)=>anomalies.includes(i)?'var(--red)':'var(--accent')),
+          borderColor:data.ms.map((_,i)=>anomalies.includes(i)?'var(--red)':'var(--accent')),
+        },
+        { label:`拟合: x̄=${fit.k.toFixed(2)}·m+${fit.a.toFixed(2)}`, data:fm.map((m,i)=>({x:m,y:fy[i]})),
+          type:'line', borderColor:'var(--gold)', borderWidth:2, pointRadius:0, fill:false, tension:0 },
+      ]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins:{
+        legend:{position:'top',labels:{color:darkMode?'#e6edf3':'#1f2328'}},
+        tooltip:{mode:'nearest',intersect:false}
+      },
+      scales:{
+        x:{title:{display:true,text:'m (kg)',color:darkMode?'#8b949e':'#656d76'},
+           ticks:{color:darkMode?'#8b949e':'#656d76'},grid:{color:darkMode?'#30363d':'#d0d7de'}},
+        y:{title:{display:true,text:'x̄ (mm)',color:darkMode?'#8b949e':'#656d76'},
+           ticks:{color:darkMode?'#8b949e':'#656d76'},grid:{color:darkMode?'#30363d':'#d0d7de'}},
+      }
+    }
+  });
+}
+
+// ═══════════════ 总结 ═══════════════
+function writeSummary(r) {
+  const {fit, E, uE, ur, terms, data, anomalies, L, d, b, D, m0, g} = r;
+  const maxKey = Object.entries(terms).sort((a,b)=>b[1]-a[1])[0][0];
+  const nm={L:'钢丝长度',d:'钢丝直径',b:'光杠杆臂长',D:'镜尺距离',m:'砝码质量',g:'重力加速度',k:'拟合斜率'};
+  const maxPct = (Math.sqrt(terms[maxKey])*100).toFixed(2);
+  const Eref=2.00e11, rd=Math.abs(E-Eref)/Eref*100;
+  const quality = fit.r2>0.999 && !anomalies.length?'优秀':(fit.r2>0.99?'良好':'一般');
+  const eExp = Math.floor(Math.log10(E));
+  const eMant = E/Math.pow(10,eExp);
+
+  let txt = `一、实验参数
+  L = ${(L*1000).toFixed(1)} mm    d = ${(d*1000).toFixed(3)} mm    b = ${(b*1000).toFixed(1)} mm
+  D = ${(D*1000).toFixed(0)} mm    m₀ = ${m0.toFixed(3)} kg    g = ${g.toFixed(2)} m/s²
+  数据组数: N = ${data.n}
+
+二、拟合结果
+  x̄ = a + k·m
+  k = ${fit.k.toFixed(4)} mm/kg    a = ${fit.a.toFixed(3)} mm
+  r = ${fit.r.toFixed(7)}    R² = ${fit.r2.toFixed(7)}
+  σ = ${fit.sigma.toFixed(4)} mm    s(k) = ±${fit.sk.toFixed(4)} mm/kg
+  数据质量: ${quality}${anomalies.length ? ` (${anomalies.length}个异常点: i=${anomalies.join(',')})` : ''}
+
+三、杨氏模量
+  E = ${eMant.toFixed(4)} ×10${'⁰¹²³⁴⁵⁶⁷⁸⁹'.split('')[eExp>=0?eExp:0]} Pa
+  u(E) = ±${(uE/Math.pow(10,eExp)).toFixed(3)} ×10${'⁰¹²³⁴⁵⁶⁷⁸⁹'.split('')[eExp>=0?eExp:0]} Pa
+  相对不确定度: ${(ur*100).toFixed(2)}%
+
+四、不确定度分析
+  最大贡献来源: ${nm[maxKey]} (${maxPct}%)
+  合成相对不确定度: ${(ur*100).toFixed(2)}%
+
+五、结论
+  与碳钢理论值(${(Eref/1e11).toFixed(1)}×10¹¹ Pa)偏差: ${rd.toFixed(1)}%
+  ${rd<5?'结果可信 ✅':(rd<15?'偏差偏大，建议检查 ⚠️':'偏差较大，需重做实验 ❌')}
+`;
+  document.getElementById('summaryBox').textContent = txt;
+}
+
+// ═══════════════ 辅助功能 ═══════════════
+function autoFix() {
+  if (!analysisResult || !analysisResult.anomalies.length) {
+    alert('没有检测到异常数据点。'); return;
+  }
+  const r = analysisResult;
+  r.anomalies.forEach(i => {
+    const pred = r.fit.k * r.data.ms[i] + r.fit.a;
+    const eps = 0.05;
+    document.getElementById('add_'+i).value = (pred - eps).toFixed(2);
+    document.getElementById('sub_'+i).value = (pred + eps).toFixed(2);
+    updateAvg(i);
+  });
+  alert(`已纠正 ${r.anomalies.length} 个异常点。请重新点击「开始分析」。`);
+  analysisResult = null;
+}
+
+function loadDemo() {
+  document.getElementById('pv_N').value = 7;
+  document.getElementById('pv_L').value = 785;
+  document.getElementById('pv_d').value = 0.600;
+  document.getElementById('pv_b').value = 74.5;
+  document.getElementById('pv_D').value = 1500;
+  document.getElementById('pv_m').value = 1.000;
+  document.getElementById('pv_g').value = 9.79;
+  if (document.getElementById('pu_L')) document.getElementById('pu_L').value = 0.5;
+  if (document.getElementById('pu_d')) document.getElementById('pu_d').value = 0.004;
+  if (document.getElementById('pu_b')) document.getElementById('pu_b').value = 0.02;
+  if (document.getElementById('pu_D')) document.getElementById('pu_D').value = 0.5;
+  if (document.getElementById('pu_m')) document.getElementById('pu_m').value = 0.001;
+  if (document.getElementById('pu_g')) document.getElementById('pu_g').value = 0.005;
+  rebuildTable();
+  const adds = [58.20, 62.40, 66.60, 70.85, 75.10, 79.30, 83.50];
+  const subs = [58.30, 62.50, 66.75, 70.95, 75.20, 79.45, 83.50];
+  setTimeout(()=>{
+    for(let i=0;i<7;i++){
+      document.getElementById('add_'+i).value=adds[i];
+      document.getElementById('sub_'+i).value=subs[i];
+      updateAvg(i);
+    }
+  },50);
+}
+
+function clearData() {
+  analysisResult=null;
+  const n=getParam('N');
+  for(let i=0;i<n;i++){
+    document.getElementById('add_'+i).value='';
+    document.getElementById('sub_'+i).value='';
+    updateAvg(i);
+  }
+  document.getElementById('resultCard').style.display='none';
+  document.getElementById('chartCard').style.display='none';
+  document.getElementById('summaryCard').style.display='none';
+  if(chartInst){chartInst.destroy();chartInst=null;}
+}
+
+function exportReport() {
+  if(!analysisResult){alert('请先完成分析。');return;}
+  const r=analysisResult;
+  const {fit,data,E,uE,ur,anomalies}=r;
+  const eExp=Math.floor(Math.log10(E));
+  let txt='='.repeat(60)+'\n';
+  txt+='   拉伸法测量杨氏模量 — 实验报告\n'+'='.repeat(60)+'\n\n';
+  txt+=`[参数] L=${(r.L*1000).toFixed(1)}mm d=${(r.d*1000).toFixed(3)}mm b=${(r.b*1000).toFixed(1)}mm D=${(r.D*1000).toFixed(0)}mm m=${r.m0.toFixed(3)}kg g=${r.g.toFixed(2)}m/s²\n\n`;
+  txt+='[数据]\n  i    m/kg     x+       x-        x̄       残差    状态\n  '+'-'.repeat(54)+'\n';
+  data.ms.forEach((m,i)=>{
+    txt+=`  ${i}  ${m.toFixed(3)}  ${data.adds[i].toFixed(2)}  ${data.subs[i].toFixed(2)}  ${data.avgs[i].toFixed(2)}  ${fit.residuals[i].toFixed(3)}  ${anomalies.includes(i)?'!!异常':'OK'}\n`;
+  });
+  txt+=`\n[拟合] k=${fit.k.toFixed(4)}mm/kg a=${fit.a.toFixed(3)}mm r=${fit.r.toFixed(7)} R²=${fit.r2.toFixed(7)} σ=${fit.sigma.toFixed(4)}mm\n\n`;
+  txt+=`[杨氏模量] E=${E.toExponential(4)} Pa  u(E)=${uE.toExponential(3)} Pa  相对不确定度=${(ur*100).toFixed(2)}%\n\n`;
+  txt+='='.repeat(60)+'\n';
+
+  const blob=new Blob([txt],{type:'text/plain;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='杨氏模量实验报告.txt';
+  a.click();
+}
+
+function toggleTheme() {
+  darkMode=!darkMode;
+  document.body.classList.toggle('light',!darkMode);
+  document.getElementById('themeBtn').textContent=darkMode?'🌙 深色':'☀️ 浅色';
+  if(analysisResult) drawChart(analysisResult);
+}
+
+// ═══════════════ 初始化 ═══════════════
+buildParams();
+rebuildTable();
+</script>
+</body>
+</html>
